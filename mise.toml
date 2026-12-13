@@ -1,0 +1,100 @@
+[tools]
+dotnet = "10"
+buf = "1.76.0"
+mkcert = "1.4.4"
+grpcurl = "1.9.4"
+
+[env]
+DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+DOTNET_NOLOGO = "1"
+
+# ---------------------------------------------------------------------------
+# Setup
+# ---------------------------------------------------------------------------
+
+[tasks.certs]
+description = "Generate local TLS certificate with mkcert"
+run = [
+  "mkcert -install",
+  "mkcert -cert-file certs/local.crt -key-file certs/local.key localhost 127.0.0.1 ::1",
+]
+outputs = ["certs/local.crt", "certs/local.key"]
+
+[tasks.setup]
+description = "Install tools, create certs and restore packages"
+depends = ["certs", "restore"]
+
+# ---------------------------------------------------------------------------
+# Protobuf
+# ---------------------------------------------------------------------------
+
+[tasks."proto:gen"]
+description = "Generate C# code from protos via buf"
+run = "buf generate"
+sources = ["proto/**/*.proto", "buf.yaml", "buf.gen.yaml"]
+outputs = ["gen/**/*.cs"]
+
+[tasks."proto:lint"]
+description = "Lint protos (STANDARD ruleset)"
+run = "buf lint"
+
+[tasks."proto:format"]
+description = "Format protos in place"
+run = "buf format -w"
+
+[tasks."proto:breaking"]
+description = "Check for breaking proto changes against main"
+run = "buf breaking --against '.git#branch=main'"
+
+# ---------------------------------------------------------------------------
+# .NET
+# ---------------------------------------------------------------------------
+
+[tasks.restore]
+description = "Restore NuGet packages"
+run = "dotnet restore"
+
+[tasks.build]
+description = "Build the service"
+depends = ["proto:gen"]
+run = "dotnet build"
+
+[tasks.run]
+description = "Run the service (https://localhost:9443)"
+depends = ["proto:gen"]
+run = "dotnet run"
+
+[tasks.watch]
+description = "Run the service with hot reload"
+run = "dotnet watch run"
+
+[tasks.publish]
+description = "Publish a Release build to ./publish"
+depends = ["proto:gen"]
+run = "dotnet publish -c Release -o publish"
+
+[tasks.clean]
+description = "Remove build output"
+run = ["dotnet clean", "rm -rf bin obj publish"]
+
+# ---------------------------------------------------------------------------
+# Manual testing (server must be running)
+# ---------------------------------------------------------------------------
+
+[tasks."grpc:list"]
+description = "List services via reflection"
+run = "grpcurl localhost:9443 list"
+
+[tasks."grpc:health"]
+description = "Check server health"
+run = "grpcurl localhost:9443 grpc.health.v1.Health/Check"
+
+[tasks."grpc:hello"]
+description = "Call Hello (usage: mise run grpc:hello [name])"
+usage = 'arg "[name]" default="World"'
+run = 'grpcurl -d "{\"message\": \"${usage_name}\"}" localhost:9443 basic.v1.BasicService/Hello'
+
+[tasks."grpc:background"]
+description = "Call Background (usage: mise run grpc:background [processes])"
+usage = 'arg "[processes]" default="5"'
+run = 'grpcurl -d "{\"processes\": ${usage_processes}}" localhost:9443 basic.v1.BasicService/Background'

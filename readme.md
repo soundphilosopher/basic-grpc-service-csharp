@@ -54,6 +54,7 @@ basic-grpc-service-csharp/
 ├── appsettings.Development.json     # Local TLS certificate paths
 ├── buf.gen.yaml                     # Buf code generation config
 ├── buf.yaml                         # Buf module & lint config
+├── mise.toml                        # Tool versions & dev tasks (mise)
 └── Program.cs                       # Service registration & middleware pipeline
 ```
 
@@ -61,12 +62,48 @@ basic-grpc-service-csharp/
 
 ## 🧰 Prerequisites
 
+> 💡 **Using [mise](https://mise.jdx.dev)?** It installs every tool below at the
+> pinned version — skip ahead to [⚡ Quick start with mise](#-quick-start-with-mise).
+
 | Tool | Version | Check |
 |---|---|---|
 | [.NET SDK](https://dotnet.microsoft.com/download) | 10.0+ | `dotnet --version` |
 | [buf CLI](https://buf.build/docs/installation) | v2+ | `buf --version` |
 | [mkcert](https://github.com/FiloSottile/mkcert) | any | Recommended for local TLS |
 | [grpcurl](https://github.com/fullstorydev/grpcurl) | any | Optional, for manual testing |
+
+---
+
+## ⚡ Quick start with mise
+
+`mise.toml` pins the toolchain (.NET 10, buf, mkcert, grpcurl) and defines tasks
+for the whole workflow.
+
+```bash
+mise install        # install pinned tools
+mise run setup      # generate TLS certs (mkcert) + dotnet restore
+mise run run        # buf generate (if protos changed) + dotnet run
+```
+
+| Task | Description |
+|---|---|
+| `setup` | Generate local certs and restore NuGet packages |
+| `certs` | `mkcert -install` and write `certs/local.crt` / `certs/local.key` |
+| `proto:gen` | `buf generate` — skipped when protos and buf config are unchanged |
+| `proto:lint` | `buf lint` |
+| `proto:format` | `buf format -w` |
+| `proto:breaking` | `buf breaking --against '.git#branch=main'` |
+| `restore` / `build` / `run` / `watch` | The usual `dotnet` commands (`build` and `run` generate protos first) |
+| `publish` | Release build into `./publish` |
+| `clean` | `dotnet clean` and remove `bin/`, `obj/`, `publish/` |
+| `grpc:list` / `grpc:health` | List services / check health via grpcurl |
+| `grpc:hello [name]` | Call `Hello` (default `World`) |
+| `grpc:background [processes]` | Call `Background` (default `5`) |
+
+Run `mise tasks` to list them all. The `grpc:*` tasks expect the server to be
+running and the mkcert CA to be trusted (they don't pass `-insecure`).
+
+The manual steps below do the same thing without mise.
 
 ---
 
