@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Utils;
+namespace BasicGrpc.Service.Features.Talk;
 
 /// <summary>
 /// A C# implementation of the classic ELIZA chatbot using the DOCTOR script.
@@ -263,7 +263,7 @@ public sealed partial class Eliza
 
         return PlaceholderRegex().Replace(template, m =>
         {
-            var groupIndex = int.Parse(m.Groups[1].Value);
+            var groupIndex = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
             return groupIndex < match.Groups.Count
                 ? Reflect(match.Groups[groupIndex].Value.Trim())
                 : string.Empty;
