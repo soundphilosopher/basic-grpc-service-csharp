@@ -1,10 +1,10 @@
 version: v2
 plugins:
   - remote: buf.build/protocolbuffers/csharp:v34.0
-    out: gen
+    out: src/BasicGrpc.Contracts/gen
     opt:
       - base_namespace=BasicGrpcService
   - remote: buf.build/grpc/csharp:v1.78.1
-    out: gen
+    out: src/BasicGrpc.Contracts/gen
     opt:
       - base_namespace=BasicGrpcService

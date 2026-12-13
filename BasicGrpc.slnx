@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BasicGrpc.Contracts/BasicGrpc.Contracts.csproj" />
+    <Project Path="src/BasicGrpc.Service/BasicGrpc.Service.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BasicGrpc.ArchitectureTests/BasicGrpc.ArchitectureTests.csproj" />
+    <Project Path="tests/BasicGrpc.Service.IntegrationTests/BasicGrpc.Service.IntegrationTests.csproj" />
+    <Project Path="tests/BasicGrpc.Service.Tests/BasicGrpc.Service.Tests.csproj" />
+  </Folder>
+</Solution>

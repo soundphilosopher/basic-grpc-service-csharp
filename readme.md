@@ -29,34 +29,62 @@ in production.
 
 ## 🗂️ Project Structure
 
+The service follows a **Vertical Slice Architecture**: every RPC is a self-contained
+feature under `Features/`, the gRPC class is a thin transport adapter, and shared
+building blocks live in `Common/`. Slice boundaries are enforced by architecture tests.
+
 ```
-basic-grpc-service-csharp/
-├── 🔐 certs/                        # TLS certificates (git-ignored)
-│   └── .gitkeep
-├── ⚙️  gen/                          # Buf-generated C# — do not edit by hand
-│   ├── Basic/
-│   │   ├── Service/V1/              # Message types & enums
-│   │   └── V1/                      # Service stub + reflection info
-│   └── CloudEvents/V1/              # CloudEvent messages
-├── 📜 proto/                         # Protobuf source of truth
-│   ├── basic/
-│   │   ├── service/v1/              # Messages, enums, Cloud Event payloads
-│   │   └── v1/                      # BasicService RPC definition
-│   └── io/cloudevents/v1/           # CloudEvents spec proto
-├── 🛠️  Properties/
-│   └── launchSettings.json          # dotnet run / IDE launch profile
-├── 🧩 Services/
-│   └── BasicServiceV1.cs            # gRPC service implementation
-├── 🔧 Utils/
-│   ├── Eliza.cs                     # ELIZA chatbot (DOCTOR script)
-│   └── GeneratorUtils.cs            # Cloud Event factory & fake call helper
-├── appsettings.json                 # Kestrel HTTPS endpoint (all environments)
-├── appsettings.Development.json     # Local TLS certificate paths
-├── buf.gen.yaml                     # Buf code generation config
-├── buf.yaml                         # Buf module & lint config
-├── mise.toml                        # Tool versions & dev tasks (mise)
-└── Program.cs                       # Service registration & middleware pipeline
+.
+├── 📜 proto/                                # Protobuf source of truth (buf module)
+│   ├── basic/service/v1/                    # Messages, enums, Cloud Event payloads
+│   ├── basic/v1/                            # BasicService RPC definition
+│   └── io/cloudevents/v1/                   # CloudEvents spec proto
+├── src/
+│   ├── BasicGrpc.Contracts/                 # Class library with the buf-generated C#
+│   │   └── ⚙️  gen/                          # Generated — do not edit by hand
+│   └── BasicGrpc.Service/                   # ASP.NET Core gRPC host
+│       ├── 🔐 certs/                         # Local TLS certificates (git-ignored)
+│       ├── Common/
+│       │   ├── CloudEvents/                 # ICloudEventFactory (TimeProvider + IIdGenerator)
+│       │   └── Grpc/                        # ExceptionInterceptor (exception → gRPC status)
+│       ├── Features/
+│       │   ├── Hello/                       # Unary greeting
+│       │   ├── Talk/                        # Bidi streaming + ELIZA chatbot
+│       │   └── Background/                  # Fan-out/fan-in, options, IExternalServiceClient
+│       ├── Grpc/BasicServiceV1.cs           # Thin transport: delegates to feature handlers
+│       ├── Properties/launchSettings.json   # dotnet run / IDE launch profile
+│       ├── appsettings.json                 # Kestrel endpoint + Background limits
+│       ├── appsettings.Development.json     # Local TLS certificate paths
+│       └── Program.cs                       # Composition root & middleware pipeline
+├── tests/
+│   ├── BasicGrpc.Service.Tests/             # Unit tests per slice (fake time, fake clients)
+│   ├── BasicGrpc.Service.IntegrationTests/  # Full gRPC pipeline via WebApplicationFactory
+│   └── BasicGrpc.ArchitectureTests/         # Slice-boundary rules (NetArchTest)
+├── BasicGrpc.slnx                           # Solution
+├── Directory.Build.props                    # Shared build settings (warnings as errors, analyzers)
+├── Directory.Packages.props                 # Central NuGet package versions
+├── global.json                              # Opts dotnet test into Microsoft.Testing.Platform
+├── buf.gen.yaml / buf.yaml                  # Buf generation & lint config
+└── mise.toml                                # Tool versions & dev tasks (mise)
 ```
+
+### 🧱 Adding a feature
+
+1. Add the RPC and messages under `proto/` and run `mise run proto:gen`.
+2. Create `src/BasicGrpc.Service/Features/<Name>/` with a `<Name>Handler` and an
+   `Add<Name>Feature()` extension, then register it in `Program.cs`.
+3. Override the RPC in `Grpc/BasicServiceV1.cs` as a one-line delegation to the handler.
+4. Throw `ValidationException` for bad input; `ExceptionInterceptor` maps it to `InvalidArgument`.
+5. Add unit tests in `tests/BasicGrpc.Service.Tests/Features/`. Features must not reference each other.
+
+### ⚙️ Configuration
+
+| Key | Default | Purpose |
+|---|---|---|
+| `Background:MaxProcesses` | `100` | Upper bound for `BackgroundRequest.processes`; larger requests fail with `InvalidArgument` |
+| `Background:CallTimeout` | `00:00:05` | Per external call timeout; a timed-out call counts as an error |
+
+Options are validated at startup, so the service refuses to start with invalid values.
 
 ---
 
@@ -88,12 +116,12 @@ mise run run        # buf generate (if protos changed) + dotnet run
 | Task | Description |
 |---|---|
 | `setup` | Generate local certs and restore NuGet packages |
-| `certs` | `mkcert -install` and write `certs/local.crt` / `certs/local.key` |
+| `certs` | `mkcert -install` and write `src/BasicGrpc.Service/certs/local.crt` / `src/BasicGrpc.Service/certs/local.key` |
 | `proto:gen` | `buf generate` — skipped when protos and buf config are unchanged |
 | `proto:lint` | `buf lint` |
 | `proto:format` | `buf format -w` |
 | `proto:breaking` | `buf breaking --against '.git#branch=main'` |
-| `restore` / `build` / `run` / `watch` | The usual `dotnet` commands (`build` and `run` generate protos first) |
+| `restore` / `build` / `run` / `watch` / `test` | The usual `dotnet` commands (`build`, `run` and `test` generate protos first) |
 | `publish` | Release build into `./publish` |
 | `clean` | `dotnet clean` and remove `bin/`, `obj/`, `publish/` |
 | `grpc:list` / `grpc:health` | List services / check health via grpcurl |
@@ -120,8 +148,8 @@ cd basic-grpc-service-csharp
 
 ### 2️⃣ 🔐 Generate TLS certificates
 
-The server expects a certificate at `certs/local.crt` and a private key at
-`certs/local.key`. Both files are git-ignored — generate them once locally.
+The server expects a certificate at `src/BasicGrpc.Service/certs/local.crt` and a private key at
+`src/BasicGrpc.Service/certs/local.key`. Both files are git-ignored — generate them once locally.
 
 #### 🏆 Option A — mkcert (recommended)
 
@@ -178,7 +206,7 @@ scoop install mkcert
 
 ```bash
 mkcert -install   # run once per machine
-mkcert -cert-file certs/local.crt -key-file certs/local.key localhost 127.0.0.1 ::1
+mkcert -cert-file src/BasicGrpc.Service/certs/local.crt -key-file src/BasicGrpc.Service/certs/local.key localhost 127.0.0.1 ::1
 ```
 
 ---
@@ -193,8 +221,8 @@ connect with verification disabled (e.g. `grpcurl -insecure`).
 
 ```bash
 openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes \
-  -keyout certs/local.key \
-  -out   certs/local.crt \
+  -keyout src/BasicGrpc.Service/certs/local.key \
+  -out   src/BasicGrpc.Service/certs/local.crt \
   -subj  "/CN=localhost" \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
 ```
@@ -208,8 +236,8 @@ openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes \
 winget install ShiningLight.OpenSSL
 
 openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes `
-  -keyout certs/local.key `
-  -out   certs/local.crt `
+  -keyout src/BasicGrpc.Service/certs/local.key `
+  -out   src/BasicGrpc.Service/certs/local.crt `
   -subj  "/CN=localhost" `
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1"
 ```
@@ -225,7 +253,7 @@ $cert = New-SelfSignedCertificate `
   -CertStoreLocation "cert:\CurrentUser\My" `
   -NotAfter (Get-Date).AddYears(1)
 
-Export-Certificate -Cert $cert -FilePath certs\local.crt -Type CERT
+Export-Certificate -Cert $cert -FilePath src\BasicGrpc.Service\certs\local.crt -Type CERT
 ```
 
 > ⚠️ This exports a DER-encoded certificate without a separate private key file.
@@ -238,7 +266,7 @@ Export-Certificate -Cert $cert -FilePath certs\local.crt -Type CERT
 
 ### 3️⃣ ⚙️ Generate protobuf code
 
-The `gen/` directory contains C# generated by the buf CLI. Re-run whenever you
+The `src/BasicGrpc.Contracts/gen/` directory contains C# generated by the buf CLI. Re-run whenever you
 change a `.proto` file.
 
 **Install buf**
@@ -283,7 +311,7 @@ This executes both plugins defined in `buf.gen.yaml`:
 | `buf.build/protocolbuffers/csharp` | v34.0 | Message types (`gen/**/*.cs`) |
 | `buf.build/grpc/csharp` | v1.78.1 | Service stubs (`gen/**/BasicGrpc.cs`) |
 
-All files land in `gen/` under the base namespace `BasicGrpcService`.
+All files land in `src/BasicGrpc.Contracts/gen/` under the base namespace `BasicGrpcService`.
 
 **Other useful buf commands**
 
@@ -297,9 +325,10 @@ buf breaking --against '.git#branch=main'     # detect breaking proto changes
 ### 4️⃣ 🏗️ Build & run
 
 ```bash
-dotnet restore   # restore NuGet packages
-dotnet build     # compile
-dotnet run       # start the server
+dotnet restore BasicGrpc.slnx                 # restore NuGet packages
+dotnet build BasicGrpc.slnx                   # compile (warnings are errors)
+dotnet test --solution BasicGrpc.slnx         # unit, integration & architecture tests
+dotnet run --project src/BasicGrpc.Service    # start the server
 ```
 
 The server starts at **`https://localhost:9443`** (HTTP/2 only).
@@ -312,9 +341,9 @@ The server starts at **`https://localhost:9443`** (HTTP/2 only).
 
 | IDE | Steps |
 |---|---|
-| 🪟 Visual Studio | Open `.csproj` → press **▶ Run** |
-| 🖥️ VS Code | Install [C# Dev Kit](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csdevkit) → **Run and Debug** → select `basic-grpc-service-csharp` |
-| 🖥️ Rider | Open `.csproj` → press **▶ Run** |
+| 🪟 Visual Studio | Open `BasicGrpc.slnx` → press **▶ Run** |
+| 🖥️ VS Code | Install [C# Dev Kit](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csdevkit) → **Run and Debug** → select `BasicGrpc.Service` |
+| 🖥️ Rider | Open `BasicGrpc.slnx` → press **▶ Run** |
 
 ---
 
@@ -426,7 +455,7 @@ Kestrel__Certificates__Default__KeyPath=/run/secrets/service.key
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY publish/ .
-ENTRYPOINT ["dotnet", "basic-grpc-service-csharp.dll"]
+ENTRYPOINT ["dotnet", "BasicGrpc.Service.dll"]
 ```
 
 ```bash

@@ -1,15 +1,26 @@
 using System.Net.Quic;
+using BasicGrpc.Service.Common.CloudEvents;
+using BasicGrpc.Service.Common.Grpc;
+using BasicGrpc.Service.Features.Background;
+using BasicGrpc.Service.Features.Hello;
+using BasicGrpc.Service.Features.Talk;
+using BasicGrpc.Service.Grpc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddGrpc();
+// Transport: gRPC with a central exception → status-code boundary.
+builder.Services.AddGrpc(o => o.Interceptors.Add<ExceptionInterceptor>());
 builder.Services.AddGrpcReflection();
 
+// Shared building blocks and feature slices.
+builder.Services
+    .AddCloudEvents()
+    .AddHelloFeature()
+    .AddTalkFeature()
+    .AddBackgroundFeature(builder.Configuration);
+
 // Register the gRPC health service and wire it to ASP.NET Core health checks.
-// Map("") covers the overall server status, queried by most probes by default.
-// Map("...") covers the status of a specific named gRPC service.
 builder.Services
     .AddGrpcHealthChecks(o =>
     {
@@ -28,11 +39,12 @@ var app = builder.Build();
 // if QUIC is unavailable, with no warning logged at default log levels.
 if (app.Logger.IsEnabled(LogLevel.Information))
 {
+#pragma warning disable CA1848 // One-off startup log; LoggerMessage source-gen is overkill here.
     app.Logger.LogInformation("QUIC (HTTP/3) supported on this system: {Supported}", QuicListener.IsSupported);
+#pragma warning restore CA1848
 }
 
-
-app.MapGrpcService<BasicService>();
+app.MapGrpcService<BasicServiceV1>();
 
 // Health checks are available in every environment —
 // Kubernetes, load balancers, and monitoring tools rely on them in production.
@@ -44,4 +56,7 @@ if (app.Environment.IsDevelopment())
     app.MapGrpcReflectionService();
 }
 
-app.Run();
+await app.RunAsync();
+
+/// <summary>Entry point; declared partial so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
+public partial class Program;

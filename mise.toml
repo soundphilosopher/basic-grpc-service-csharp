@@ -16,9 +16,9 @@ DOTNET_NOLOGO = "1"
 description = "Generate local TLS certificate with mkcert"
 run = [
   "mkcert -install",
-  "mkcert -cert-file certs/local.crt -key-file certs/local.key localhost 127.0.0.1 ::1",
+  "mkcert -cert-file src/BasicGrpc.Service/certs/local.crt -key-file src/BasicGrpc.Service/certs/local.key localhost 127.0.0.1 ::1",
 ]
-outputs = ["certs/local.crt", "certs/local.key"]
+outputs = ["src/BasicGrpc.Service/certs/local.crt", "src/BasicGrpc.Service/certs/local.key"]
 
 [tasks.setup]
 description = "Install tools, create certs and restore packages"
@@ -32,7 +32,7 @@ depends = ["certs", "restore"]
 description = "Generate C# code from protos via buf"
 run = "buf generate"
 sources = ["proto/**/*.proto", "buf.yaml", "buf.gen.yaml"]
-outputs = ["gen/**/*.cs"]
+outputs = ["src/BasicGrpc.Contracts/gen/**/*.cs"]
 
 [tasks."proto:lint"]
 description = "Lint protos (STANDARD ruleset)"
@@ -52,30 +52,39 @@ run = "buf breaking --against '.git#branch=main'"
 
 [tasks.restore]
 description = "Restore NuGet packages"
-run = "dotnet restore"
+run = "dotnet restore BasicGrpc.slnx"
 
 [tasks.build]
 description = "Build the service"
 depends = ["proto:gen"]
-run = "dotnet build"
+run = "dotnet build BasicGrpc.slnx"
 
 [tasks.run]
 description = "Run the service (https://localhost:9443)"
 depends = ["proto:gen"]
-run = "dotnet run"
+run = "dotnet run --project src/BasicGrpc.Service"
 
 [tasks.watch]
 description = "Run the service with hot reload"
-run = "dotnet watch run"
+run = "dotnet watch run --project src/BasicGrpc.Service"
 
 [tasks.publish]
 description = "Publish a Release build to ./publish"
 depends = ["proto:gen"]
-run = "dotnet publish -c Release -o publish"
+run = "dotnet publish src/BasicGrpc.Service -c Release -o publish"
+
+[tasks.test]
+description = "Run unit, integration and architecture tests"
+depends = ["proto:gen"]
+run = "dotnet test --solution BasicGrpc.slnx"
+
+[tasks."test:arch"]
+description = "Run only the architecture (slice boundary) tests"
+run = "dotnet test --project tests/BasicGrpc.ArchitectureTests"
 
 [tasks.clean]
 description = "Remove build output"
-run = ["dotnet clean", "rm -rf bin obj publish"]
+run = ["dotnet clean BasicGrpc.slnx", "find src tests -type d \\( -name bin -o -name obj \\) -prune -exec rm -rf {} +", "rm -rf publish"]
 
 # ---------------------------------------------------------------------------
 # Manual testing (server must be running)
